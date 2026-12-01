@@ -2,49 +2,92 @@
 <html lang="bg">
 <head>
 <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>GSI to DPI | TPLAN</title>
+
 <style>
 *{box-sizing:border-box}
+
 body{
 font-family:Arial,sans-serif;
 background:#eef2f6;
 color:#172b42;
-margin:0;padding:40px 15px;
+margin:0;
+padding:40px 15px;
 }
+
 main{
-max-width:950px;margin:auto;
-background:white;padding:30px;
+max-width:950px;
+margin:auto;
+background:white;
+padding:30px;
 border-radius:16px;
 box-shadow:0 8px 30px #00000012;
 }
+
 h1{margin-top:0}
+
 button{
-background:#1764c0;color:white;
-border:0;border-radius:8px;
+background:#1764c0;
+color:white;
+border:0;
+border-radius:8px;
 padding:14px 22px;
-cursor:pointer;font-size:15px;
+cursor:pointer;
+font-size:15px;
 margin:8px 5px 8px 0;
 }
-button:disabled{opacity:.5}
+
+button:disabled{
+opacity:.5;
+cursor:not-allowed;
+}
+
 input{
-padding:12px;border:1px solid #ccc;
-border-radius:8px;width:100%;
+padding:12px;
+border:1px solid #ccc;
+border-radius:8px;
+width:100%;
 margin:8px 0;
 }
+
 textarea{
-width:100%;height:330px;
+width:100%;
+height:330px;
 font-family:monospace;
-padding:12px;background:#f8fafc;
+padding:12px;
+background:#f8fafc;
 border:1px solid #ccc;
 border-radius:8px;
 }
-#status{white-space:pre-wrap;line-height:1.6}
+
+#status{
+white-space:pre-wrap;
+line-height:1.6;
+}
+
 small{color:#65758b}
+
+.success{color:#16803c}
+.error{color:#c62828}
+
+.version{
+float:right;
+font-size:12px;
+background:#e8f0fa;
+padding:6px 12px;
+border-radius:8px;
+}
 </style>
 </head>
+
 <body>
 <main>
+
+<span class="version">Версия 2.0</span>
+
 <h1>GSI → DPI</h1>
+
 <p>Конвертор на геодезически измервания за TPLAN</p>
 
 <label>Избери GSI файл от Leica</label>
@@ -52,27 +95,39 @@ small{color:#65758b}
 
 <label>Параметри за точност на DPI</label>
 <input id="params" value="9 20 5 3 0 2 5 0 9 30 3 5">
-<small>Провери параметрите според проекта и инструмента.</small>
+
+<small>
+Провери параметрите според проекта и инструмента.
+</small>
 
 <div>
 <button onclick="convert()">Преобразувай</button>
+
 <button id="save" onclick="saveDPI()" disabled>
 Изтегли DPI
 </button>
 </div>
 
 <p id="status"></p>
+
 <h3>Преглед на DPI файла</h3>
+
 <textarea id="output" readonly></textarea>
 
-<p><small>
+<p>
+<small>
 Измерванията се обработват локално.
 Не се изпращат към сървър.
-</small></p>
+Оригиналните ъгли, разстояния и кодове не се променят.
+</small>
+</p>
+
 </main>
 
 <script>
+
 const el = id => document.getElementById(id);
+
 let result = "";
 let fileName = "";
 
@@ -81,195 +136,451 @@ return String(s || "").replace(/^0+/,"") || "0";
 }
 
 function pointNumber(s){
+
 s = clean(s).toUpperCase();
-const types = {TT:10,PT:11,OT:12,LT:13};
+
+const types = {
+TT:10,
+PT:11,
+OT:12,
+LT:13
+};
+
 const m = s.match(/^(TT|PT|OT|LT)(\d{1,4})$/);
-if(m) return types[m[1]]*10000+Number(m[2]);
-if(/^\d{1,6}$/.test(s) && Number(s)>0)
+
+if(m){
+return types[m[1]]*10000+Number(m[2]);
+}
+
+if(/^\d{1,6}$/.test(s) && Number(s)>0){
 return Number(s);
+}
+
 throw Error("Неподдържано име на точка: "+s);
 }
 
 function decode(word){
-word=word.replace(/^\*/,"");
+
+word = word.replace(/^\*/,"");
+
 return {
 id:word.slice(0,2),
 unit:word[5],
 value:word.slice(7),
 sign:word[6]==="-"?-1:1
 };
+
 }
 
 function numeric(w,unit,scale){
+
 if(!w || w.unit!==unit ||
-!/^\d+$/.test(w.value))
-throw Error("Неподдържана мерна единица или стойност");
+!/^\d+$/.test(w.value)){
+
+throw Error(
+"Неподдържана мерна единица или стойност"
+);
+
+}
+
 return w.sign*Number(w.value)/scale;
+
 }
 
 async function convert(){
+
 result="";
 el("save").disabled=true;
 el("output").value="";
+el("status").textContent="";
+el("status").className="";
+
 const file=el("file").files[0];
+
 if(!file){
 alert("Избери GSI файл.");
 return;
 }
+
 try{
+
 const text=await file.text();
 const lines=text.split(/\r?\n/);
+
 let stations=[];
 let station=null;
 let pending=null;
+
 let count=0;
+let codedCount=0;
+
 let warnings=[];
-let codeLog=[];
+let allCodes=new Set();
 
 for(let i=0;i<lines.length;i++){
-const line=lines[i].replace(/\x1a/g,"").trim();
+
+const line=lines[i]
+.replace(/\x1a/g,"")
+.trim();
+
 if(!line)continue;
 
 const words=line.split(/\s+/).map(decode);
+
 const get=id=>words.find(w=>w.id===id);
 
+// Обработка на кодовете и станциите
+
 if(get("41")){
+
 const code=clean(get("41").value);
 
-if(code==="1111" &&
-clean(get("44")?.value)==="STN"){
+if(
+code==="1111" &&
+clean(get("44")?.value).toUpperCase()==="STN"
+){
+
 const name=clean(get("42")?.value);
-const height=Number(clean(get("43")?.value));
-if(!Number.isFinite(height))
-throw Error("Невалидна височина на инструмента");
+
+const height=Number(
+clean(get("43")?.value)
+);
+
+if(!get("43") || !Number.isFinite(height)){
+
+throw Error(
+"Невалидна височина на инструмента на ред "+(i+1)
+);
+
+}
+
 station={
 name:name,
 number:pointNumber(name),
 height:height,
 rows:[]
 };
+
 stations.push(station);
+
 pending=null;
+
 }else{
+
 pending=code;
+
 }
+
 continue;
+
 }
+
+// Проверка за измерване
 
 if(!get("11"))continue;
 
 if(!get("21") || !get("22")){
+
 if(get("84") || get("81")){
-warnings.push("Ред "+(i+1)+
-": координатен запис, без измерване.");
+
+warnings.push(
+"Ред "+(i+1)+
+": координатен запис, без измерване."
+);
+
 }
+
 continue;
+
 }
 
 if(!get("31")){
-warnings.push("Ред "+(i+1)+
-": измерване без разстояние, изисква ръчна проверка.");
+
+warnings.push(
+"Ред "+(i+1)+
+": измерване без разстояние, изисква ръчна проверка."
+);
+
+pending=null;
+
 continue;
+
 }
 
-if(!station)
-throw Error("Измерване без станция на ред "+(i+1));
+if(!station){
+
+throw Error(
+"Измерване без станция на ред "+(i+1)
+);
+
+}
+
+// Номер и оригинален код на точката
 
 const raw=clean(get("11").value);
-let target=pointNumber(raw);
-const code=pending || "";
 
-if(/^(TT|PT|OT|LT)\d+$/i.test(code))
+let target=pointNumber(raw);
+
+const code=pending===null?"":pending;
+
+// Разпознаване на точки от РГО
+
+if(/^(TT|PT|OT|LT)\d+$/i.test(code)){
+
 target=pointNumber(code);
 
-let start=words.findIndex(w=>w.id==="21");
+}
+
+// Обработка на измерванията
+
+let start=words.findIndex(
+w=>w.id==="21"
+);
+
 let part=0;
 
 while(start>=0){
+
 const next=words.findIndex(
 (w,j)=>j>start && w.id==="21"
 );
-const group=words.slice(start,next<0?
-words.length:next);
-const field=id=>group.find(w=>w.id===id);
 
-const r=numeric(field("21"),"2",100000);
-const z=numeric(field("22"),"2",100000);
-const s=numeric(field("31"),"0",1000);
-const h=numeric(field("87"),"0",1000);
-
-if(r<0 || r>400 || z<0 || z>400 || s<0)
-throw Error("Невалидно измерване на ред "+(i+1));
-
-station.rows.push(
-`${target} ${h.toFixed(3)} ${r.toFixed(5)} ${z.toFixed(5)} ${s.toFixed(3)}`
+const group=words.slice(
+start,
+next<0?words.length:next
 );
+
+const field=id=>group.find(
+w=>w.id===id
+);
+
+// Хоризонтална посока
+
+const r=numeric(
+field("21"),"2",100000
+);
+
+// Зенитен ъгъл
+
+const z=numeric(
+field("22"),"2",100000
+);
+
+// Наклонено разстояние
+
+const s=numeric(
+field("31"),"0",1000
+);
+
+// Височина на сигнала
+
+const h=numeric(
+field("87"),"0",1000
+);
+
+if(
+r<0 || r>400 ||
+z<0 || z>400 ||
+s<0
+){
+
+throw Error(
+"Невалидно измерване на ред "+(i+1)
+);
+
+}
+
+// Запис на измерването с оригиналния код
+
+const row=
+`${target} `+
+`${h.toFixed(3)} `+
+`${r.toFixed(5)} `+
+`${z.toFixed(5)} `+
+`${s.toFixed(3)}`+
+`${code!==""?" "+code:""}`;
+
+station.rows.push(row);
 
 count++;
 part++;
-codeLog.push(`${station.name} / ${raw} / ${code}`);
-start=next;
+
+if(code!==""){
+
+codedCount++;
+allCodes.add(code);
+
 }
 
-if(part>1)
-warnings.push("Ред "+(i+1)+
-": няколко измервания с един номер.");
+start=next;
+
+}
+
+if(part>1){
+
+warnings.push(
+"Ред "+(i+1)+
+": няколко измервания с един номер."
+);
+
+}
 
 pending=null;
+
 }
 
-const active=stations.filter(s=>s.rows.length);
-if(!count)throw Error("Няма намерени измервания.");
+// Премахване на празните станции
+
+const active=stations.filter(
+s=>s.rows.length>0
+);
+
+if(!count){
+
+throw Error(
+"Няма намерени измервания."
+);
+
+}
+
+// Проверка на параметрите
 
 const params=el("params").value.trim();
-if(params.split(/\s+/).length!==12 ||
-params.split(/\s+/).some(v=>!Number.isFinite(Number(v))))
-throw Error("Необходими са 12 числови параметъра.");
+
+if(
+params.split(/\s+/).length!==12 ||
+params.split(/\s+/).some(
+v=>!Number.isFinite(Number(v))
+)
+){
+
+throw Error(
+"Необходими са 12 числови параметъра."
+);
+
+}
 
 fileName=file.name.replace(/\.gsi$/i,"");
 
+// Заглавна част на DPI
+
 const dpi=[
+
 fileName.replace(/[^\x20-\x7e]/g,"_"),
+
 params,
-"Ns I Nt T R Z S"
+
+"Ns I Nt T R Z S Code"
+
 ];
 
+// Всяка станция е на самостоятелен ред
+
 for(const st of active){
-dpi.push(st.number+" "+st.height.toFixed(3));
-for(const row of st.rows)
+
+dpi.push(
+st.number+" "+st.height.toFixed(3)
+);
+
+// Всички измервания с кодовете
+
+for(const row of st.rows){
+
 dpi.push("          "+row);
-dpi.push("*");
+
 }
+
+// Край на станцията
+
+dpi.push("*");
+
+}
+
+// Windows CRLF
 
 result=dpi.join("\r\n")+"\r\n";
 
 el("output").value=result;
+
 el("save").disabled=false;
 
+el("status").className="success";
+
+// Обобщение
+
 el("status").textContent=
-"Станции: "+active.length+
-"\nИзмервания: "+count+
-"\nПразни станции: "+(stations.length-active.length)+
-"\nПреобразуването завърши."+
-"\nПодробните кодове не се записват в този DPI формат."+
+
+"Преобразуването завърши успешно!\n\n"+
+
+"Станции: "+active.length+"\n"+
+
+"Общо измервания: "+count+"\n"+
+
+"Измервания с кодове: "+codedCount+"\n"+
+
+"Измервания без кодове: "+(count-codedCount)+"\n"+
+
+"Различни кодове: "+allCodes.size+"\n"+
+
+"Празни станции: "+
+(stations.length-active.length)+"\n\n"+
+
+"Намерени кодове:\n"+
+
+Array.from(allCodes).sort(
+(a,b)=>a.localeCompare(
+b,undefined,{numeric:true}
+)
+).join(", ")+
+
+"\n\nОригиналните измерени величини са запазени."+
+
 (warnings.length?
-"\n\nПРЕДУПРЕЖДЕНИЯ:\n"+warnings.join("\n"):"");
+
+"\n\nПРЕДУПРЕЖДЕНИЯ:\n"+
+warnings.join("\n")
+
+:"");
 
 }catch(e){
-el("status").textContent="Грешка: "+e.message;
-}
+
+el("status").className="error";
+
+el("status").textContent=
+"Грешка: "+e.message;
+
 }
 
+}
+
+// Изтегляне на готовия DPI файл
+
 function saveDPI(){
+
 if(!result)return;
-const blob=new Blob([result],{type:"text/plain"});
+
+const blob=new Blob(
+[result],
+{type:"text/plain"}
+);
+
 const url=URL.createObjectURL(blob);
+
 const a=document.createElement("a");
+
 a.href=url;
 a.download=fileName+".dpi";
+
 a.click();
-setTimeout(()=>URL.revokeObjectURL(url),1000);
+
+setTimeout(
+()=>URL.revokeObjectURL(url),
+1000
+);
+
 }
+
 </script>
+
 </body>
 </html>
