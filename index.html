@@ -235,9 +235,8 @@ params,
 ];
 
 for(const st of active){
-dpi.push(st.number+" "+st.height.toFixed(3)+
-" "+st.rows[0]);
-for(const row of st.rows.slice(1))
+dpi.push(st.number+" "+st.height.toFixed(3));
+for(const row of st.rows)
 dpi.push("          "+row);
 dpi.push("*");
 }
